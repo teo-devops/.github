@@ -116,6 +116,7 @@ jobs:
       - name: yamllint
         run: |
           pipx run yamllint==1.38.0 --version
-          cfg=$(ls .yamllint .yamllint.yaml .yamllint.yml 2>/dev/null | head -1 || true)
+          cfg=""
+          for c in .yamllint .yamllint.yaml .yamllint.yml; do [ -f "$c" ] && { cfg=$c; break; }; done
           if [ -n "$cfg" ]; then pipx run yamllint==1.38.0 -s -c "$cfg" .
           else pipx run yamllint==1.38.0 -d relaxed .; fi
