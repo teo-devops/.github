@@ -5,7 +5,8 @@
 #   actionlint sintaxis y expresiones de los workflows
 #   pins       toda action de terceros fijada por SHA completo
 #   shellcheck todos los *.sh versionados y los ficheros con shebang de shell
-#   yamllint   con la configuración del repo si existe (.yamllint*)
+#   yamllint   con la configuración del repo si existe (.yamllint*); los
+#              avisos no fallan, solo los errores (como en cada repo)
 #
 # Uso desde un repo:
 #   jobs:
@@ -118,5 +119,5 @@ jobs:
           pipx run yamllint==1.38.0 --version
           cfg=""
           for c in .yamllint .yamllint.yaml .yamllint.yml; do [ -f "$c" ] && { cfg=$c; break; }; done
-          if [ -n "$cfg" ]; then pipx run yamllint==1.38.0 -s -c "$cfg" .
+          if [ -n "$cfg" ]; then pipx run yamllint==1.38.0 -c "$cfg" .
           else pipx run yamllint==1.38.0 -d relaxed .; fi
