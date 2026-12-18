@@ -1,0 +1,24 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    uses: ./.github/workflows/baseline.yml
+    secrets: inherit
+  selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: check-terms detecta y no filtra el término
+        run: |
+          d=$(mktemp -d); cd "$d"; git init -q; git config user.email t@t; git config user.name t
+          echo "hola acme-corp" > a.txt; git add a.txt; git commit -qm x
+          out=$(TERMS='acme-corp' "$GITHUB_WORKSPACE/scripts/check-terms.sh" || true)
+          echo "$out"
+          grep -q 'a.txt:1' <<<"$out"
+          ! grep -q 'acme-corp' <<<"$out"

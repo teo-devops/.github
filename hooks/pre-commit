@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Hook local: términos privados (solo árbol, rápido) + gitleaks del staged.
+# Instalar en un repo:  git config core.hooksPath <ruta>/hooks   (o copiarlo)
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+"$here/scripts/check-terms.sh" --no-history
+if command -v gitleaks >/dev/null; then gitleaks git --staged --redact -q; fi

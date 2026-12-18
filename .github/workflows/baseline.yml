@@ -1,0 +1,121 @@
+# baseline.yml: controles comunes a todos los repos de teo-devops.
+#
+#   gitleaks   secretos en todo el historial (resultado redactado)
+#   terms      términos de una lista privada (secret TERMS) en árbol e historial
+#   actionlint sintaxis y expresiones de los workflows
+#   pins       toda action de terceros fijada por SHA completo
+#   shellcheck todos los *.sh versionados y los ficheros con shebang de shell
+#   yamllint   con la configuración del repo si existe (.yamllint*)
+#
+# Uso desde un repo:
+#   jobs:
+#     baseline:
+#       uses: teo-devops/.github/.github/workflows/baseline.yml@<sha>
+#       secrets: inherit
+name: baseline
+
+on:
+  workflow_call:
+    inputs:
+      shellcheck-severity:
+        type: string
+        default: warning
+      shellcheck-exclude:
+        description: "Regex de rutas a excluir de shellcheck (p. ej. vendor/)"
+        type: string
+        default: "^$"
+      yamllint:
+        type: boolean
+        default: true
+    secrets:
+      TERMS:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: gitleaks (historial completo)
+        run: >-
+          docker run --rm -v "$PWD:/repo"
+          zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git --redact --no-banner -v /repo
+
+  terms:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: teo-devops/.github
+          path: .baseline
+          persist-credentials: false
+      - name: términos privados (árbol, autores, mensajes e historial)
+        env:
+          TERMS: ${{ secrets.TERMS }}
+        run: |
+          if [ -z "$TERMS" ]; then
+            echo "::warning::Secret TERMS sin definir: comprobación omitida"; exit 0
+          fi
+          mv .baseline /tmp/baseline
+          /tmp/baseline/scripts/check-terms.sh
+
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: actionlint
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
+      - name: actions fijadas por SHA
+        run: |
+          if grep -rnE '^\s*-?\s*uses:\s*[^ #.][^ #]*@' .github/workflows \
+             | grep -vE '@[0-9a-f]{40}( |$)'; then
+            echo "::error::Hay actions sin fijar por SHA (arriba)."; exit 1
+          fi
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: shellcheck (*.sh y shebangs de shell)
+        env:
+          SEVERITY: ${{ inputs.shellcheck-severity }}
+          EXCLUDE: ${{ inputs.shellcheck-exclude }}
+        run: |
+          mapfile -t files < <(
+            { git ls-files '*.sh' '*.bash'
+              git ls-files | while read -r f; do
+                [ -f "$f" ] && head -c 64 "$f" | grep -qE '^#!.*\b(ba|da|z)?sh\b' && echo "$f"
+              done; } | sort -u | grep -vE "$EXCLUDE" || true)
+          [ ${#files[@]} -eq 0 ] && { echo "sin scripts"; exit 0; }
+          printf '%s\n' "${files[@]}"
+          shellcheck -S "$SEVERITY" "${files[@]}"
+
+  yamllint:
+    if: inputs.yamllint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: yamllint
+        run: |
+          pipx run yamllint==1.38.0 --version
+          cfg=$(ls .yamllint .yamllint.yaml .yamllint.yml 2>/dev/null | head -1 || true)
+          if [ -n "$cfg" ]; then pipx run yamllint==1.38.0 -s -c "$cfg" .
+          else pipx run yamllint==1.38.0 -d relaxed .; fi
